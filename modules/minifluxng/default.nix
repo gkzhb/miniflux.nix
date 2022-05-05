@@ -50,6 +50,14 @@ let
     ${pkgs.miniflux}/bin/miniflux
   '';
 
+  # Arg 1: file with database password.
+  # Arg 2: file with admin username.
+  # Arg 3: file with admin password.
+  miniflux-reset-feed-errors = pkgs.writeShellScriptBin "miniflux-reset-feed-errors" ''
+    export PGPASSWORD=$(< "$1")
+    ${pkgs.miniflux}/bin/miniflux -reset-feed-errors
+  '';
+
   # Hardening.
   hardening = {
     CapabilityBoundingSet = null;
@@ -212,6 +220,31 @@ in {
         RuntimeDirectory = "miniflux"; # Creates /run/miniflux.
         LoadCredential = "pg-password:/run/secrets/miniflux/pg-password";
         ExecStart = ''${miniflux}/bin/miniflux \
+          ''${CREDENTIALS_DIRECTORY}/pg-password
+        '';
+      } // hardening;
+    };
+
+    systemd.services.minifluxng-reset-feed-erros = {
+      description = "Miniflux reset feed errors";
+      wantedBy = [ "multi-user.target" ];
+      after = [ "network.target" "minifluxng.service" ];
+
+      environment = {
+        DATABASE_URL = database-url;
+        LISTEN_ADDR = cfg.listen-address;
+        METRICS_COLLECTOR = if cfg.metrics-enable then "1" else "0";
+        METRICS_ALLOWED_NETWORKS = cfg.metrics-allowed-networks;
+      };
+
+      startAt = "00/4:00"; # Every four hours.
+
+      serviceConfig = {
+        Type = "oneshot";
+        DynamicUser = true;
+        RuntimeDirectory = "miniflux"; # Creates /run/miniflux.
+        LoadCredential = "pg-password:/run/secrets/miniflux/pg-password";
+        ExecStart = ''${miniflux-reset-feed-errors}/bin/miniflux-reset-feed-errors \
           ''${CREDENTIALS_DIRECTORY}/pg-password
         '';
       } // hardening;
