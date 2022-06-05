@@ -11,6 +11,8 @@ The following features are provided:
 * Runs database migration as separate systemd unit upfront
 * Runs admin user creation as separate systemd unit upfront
 * Systemd hardening
+* Reset feed errors periodically via systemd service
+* OpenID Connect support
 * Configurable Prometheus metrics support
 
 
@@ -43,6 +45,7 @@ A sops secret is required with the following structure:
             pg-password: database-password
             admin-username: your-admin-username
             admin-password: your-admin-password
+            oidc-client-secret: your-OpenID-Connect-secret (Optional)
 
 
 NixOS configuration:
@@ -50,6 +53,11 @@ NixOS configuration:
         services.minifluxng = {
           enable = true;
           dbhost = "ip-or-hostname-of-DB-host";
+          oidc-enable = true;
+          oidc-client-id = "miniflux";
+          oidc-redirect-url = "https://your-domain.tld/oauth2/oidc/callback";
+          oidc-discovery-endpoint = "https://your-idp/prefix";
+          oidc-user-creation = true;
           listen-address = "listen-ip:listen-port";
           metrics-enable = true;
           metrics-allowed-networks = "some-CIDR";
