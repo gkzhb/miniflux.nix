@@ -3,10 +3,6 @@
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
-    rnix-lsp = {
-      url = github:/nix-community/rnix-lsp;
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
   };
 
   outputs = { self, nixpkgs, ... }@inputs:
@@ -18,9 +14,7 @@
       };
     in {
       devShell.x86_64-linux = pkgs.mkShell {
-        packages = [
-          inputs.rnix-lsp.defaultPackage.${system}
-        ];
+        packages = [ ];
       };
 
       nixosModules.minifluxng = { config, lib, pkgs, ... }:
