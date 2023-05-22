@@ -24,7 +24,8 @@ with lib;
 let
   cfg = config.services.minifluxng;
 
-  database-url = "host=${cfg.dbhost} user=${cfg.dbuser} dbname=${cfg.dbname} sslmode=${cfg.ssl-mode}";
+  database-url =
+    "host=${cfg.dbHost} user=${cfg.dbUser} dbname=${cfg.dbName} sslmode=${cfg.dbSslMode}";
 
   # Arg 1: file with database password.
   miniflux-migrate = pkgs.writeShellScriptBin "miniflux-migrate" ''
@@ -44,19 +45,26 @@ let
 
   # Arg 1: file with database password.
   # Arg 2: file with OpenID Connect client secret (optional).
+  # Arg 3: file with TLS certificate (optional).
+  # Arg 4: file with TLS key (optional, but required if arg 3 is given).
   miniflux = pkgs.writeShellScriptBin "miniflux" ''
     export PGPASSWORD=$(< "$1")
     if [[ $# -gt 1 ]]; then
       export OAUTH2_CLIENT_SECRET=$(< "$2")
     fi
+    if [[ $# -gt 2 ]]; then
+      export CERT_FILE="$3"
+      export KEY_FILE="$4"
+    fi
     ${pkgs.miniflux}/bin/miniflux
   '';
 
   # Arg 1: file with database password.
-  miniflux-reset-feed-errors = pkgs.writeShellScriptBin "miniflux-reset-feed-errors" ''
-    export PGPASSWORD=$(< "$1")
-    ${pkgs.miniflux}/bin/miniflux -reset-feed-errors
-  '';
+  miniflux-reset-feed-errors =
+    pkgs.writeShellScriptBin "miniflux-reset-feed-errors" ''
+      export PGPASSWORD=$(< "$1")
+      ${pkgs.miniflux}/bin/miniflux -reset-feed-errors
+    '';
 
   # Hardening.
   hardening_config = {
@@ -82,7 +90,7 @@ let
     RestrictRealtime = true;
     SystemCallArchitectures = "native";
     SystemCallFilter = [ "@system-service" "~@privileged" ];
-    UMask = 0077;
+    UMask = "0077";
   };
 
 in {
@@ -90,35 +98,36 @@ in {
   options.services.minifluxng = {
     enable = mkEnableOption "Miniflux NG";
 
-    debug-mode = mkEnableOption "Enable debug mode, which increases log level";
+    enableDebugMode =
+      mkEnableOption "Enable debug mode, which increases log level";
 
-    dbhost = mkOption {
+    dbHost = mkOption {
       type = types.str;
       default = "localhost";
-      description = ''
-        The PostgreSQL host.
-      '';
+      description = "The PostgreSQL hostname or IP.";
     };
 
-    dbuser = mkOption {
+    dbUser = mkOption {
       type = types.str;
       default = "miniflux";
-      description = ''
-        PostgreSQL Database user.
-      '';
+      description = "PostgreSQL Database user.";
     };
 
-    dbname = mkOption {
+    dbName = mkOption {
       type = types.str;
       default = "miniflux";
-      description = ''
-        PostgreSQL Database name.
-      '';
+      description = "PostgreSQL Database name.";
     };
 
-    oidc-enable = mkEnableOption "Enable OpenID Connect";
+    dbSslMode = mkOption {
+      type = types.enum [ "disable" "allow" "prefer" "require" ];
+      default = "disable";
+      description = "PostgreSQL SSL mode.";
+    };
 
-    oidc-client-id = mkOption {
+    enableOidc = mkEnableOption "Enable OpenID Connect";
+
+    oidcClientId = mkOption {
       type = types.str;
       description = ''
         OpenID Connect client ID. A Client secret is required
@@ -126,17 +135,15 @@ in {
       '';
     };
 
-    oidc-redirect-url = mkOption {
+    oidcRedirectUrl = mkOption {
       type = types.str;
-      description = ''
-        OpenID Connect redirect URL.
-      '';
+      description = "OpenID Connect redirect URL.";
       example = ''
         https://my.domain.tld/oauth2/oidc/callback
       '';
     };
 
-    oidc-discovery-endpoint = mkOption {
+    oidcDiscoveryEndpoint = mkOption {
       type = types.str;
       description = ''
         OpenID Connect discovery URL. Note that Miniflux
@@ -150,20 +157,12 @@ in {
       '';
     };
 
-    oidc-user-creation = mkEnableOption ''
+    enableOidcUserCreation = mkEnableOption ''
       Automatically create a user for successfully authenticated
       OpenID Connect users.
     '';
 
-    ssl-mode = mkOption {
-      type = types.enum [ "disable" "allow" "prefer" "require" ];
-      default = "disable";
-      description = ''
-        PostgreSQL SSL mode.
-      '';
-    };
-
-    listen-address = mkOption {
+    listenAddress = mkOption {
       type = types.str;
       default = "127.0.0.1:8088";
       description = ''
@@ -173,7 +172,19 @@ in {
       example = "::1:8088";
     };
 
-    metrics-enable = mkOption {
+    tlsCertificateFile = mkOption {
+      type = types.nullOr types.path;
+      default = null;
+      description = "Path to TLS certificate.";
+    };
+
+    tlsKeyFile = mkOption {
+      type = types.nullOr types.path;
+      default = null;
+      description = "Path to TLS key.";
+    };
+
+    enableMetrics = mkOption {
       type = types.bool;
       default = false;
       description = ''
@@ -181,7 +192,8 @@ in {
       '';
     };
 
-    metrics-allowed-networks = mkOption {      type = types.str;
+    metricsAllowedNetworks = mkOption {
+      type = types.str;
       default = "127.0.0.1/8";
       description = ''
         List of networks allowed to access the /metrics endpoint
@@ -194,10 +206,10 @@ in {
 
   config = mkIf cfg.enable {
 
-    sops.secrets."miniflux/pg-password" = {};
-    sops.secrets."miniflux/oidc-client-secret" = lib.mkIf ( cfg.oidc-enable ) {};
-    sops.secrets."miniflux/admin-username" = {};
-    sops.secrets."miniflux/admin-password" = {};
+    sops.secrets."miniflux/pg-password" = { };
+    sops.secrets."miniflux/oidc-client-secret" = lib.mkIf (cfg.enableOidc) { };
+    sops.secrets."miniflux/admin-username" = { };
+    sops.secrets."miniflux/admin-password" = { };
 
     systemd.services.minifluxng-migrate = {
       description = "Miniflux migrate database";
@@ -210,8 +222,9 @@ in {
         DynamicUser = true;
         RuntimeDirectory = "miniflux"; # Creates /run/miniflux.
         LoadCredential = "pg-password:/run/secrets/miniflux/pg-password";
-        ExecStart = ''${miniflux-migrate}/bin/miniflux-migrate \
-          ''${CREDENTIALS_DIRECTORY}/pg-password
+        ExecStart = ''
+          ${miniflux-migrate}/bin/miniflux-migrate \
+                    ''${CREDENTIALS_DIRECTORY}/pg-password
         '';
       } // hardening_config;
     };
@@ -231,10 +244,11 @@ in {
           "admin-username:/run/secrets/miniflux/admin-username"
           "admin-password:/run/secrets/miniflux/admin-password"
         ];
-        ExecStart = ''${miniflux-create-admin}/bin/miniflux-create-admin \
-          ''${CREDENTIALS_DIRECTORY}/pg-password \
-          ''${CREDENTIALS_DIRECTORY}/admin-username \
-          ''${CREDENTIALS_DIRECTORY}/admin-password
+        ExecStart = ''
+          ${miniflux-create-admin}/bin/miniflux-create-admin \
+                    ''${CREDENTIALS_DIRECTORY}/pg-password \
+                    ''${CREDENTIALS_DIRECTORY}/admin-username \
+                    ''${CREDENTIALS_DIRECTORY}/admin-password
         '';
       } // hardening_config;
     };
@@ -244,28 +258,42 @@ in {
       wantedBy = [ "multi-user.target" ];
       after = [ "network.target" "minifluxng-create-admin.service" ];
       environment = {
-        DEBUG = optionalString cfg.debug-mode "1";
         DATABASE_URL = database-url;
-        OAUTH2_PROVIDER = optionalString cfg.oidc-enable "oidc";
-        OAUTH2_CLIENT_ID = optionalString cfg.oidc-enable cfg.oidc-client-id;
-        OAUTH2_REDIRECT_URL = optionalString cfg.oidc-enable cfg.oidc-redirect-url;
-        OAUTH2_OIDC_DISCOVERY_ENDPOINT = optionalString cfg.oidc-enable cfg.oidc-discovery-endpoint;
-        OAUTH2_USER_CREATION = if cfg.oidc-user-creation then "1" else "0";
-        LISTEN_ADDR = cfg.listen-address;
-        METRICS_COLLECTOR = if cfg.metrics-enable then "1" else "0";
-        METRICS_ALLOWED_NETWORKS = cfg.metrics-allowed-networks;
+        DEBUG = optionalString cfg.enableDebugMode "1";
+        LISTEN_ADDR = cfg.listenAddress;
+        METRICS_COLLECTOR = if cfg.enableMetrics then "1" else "0";
+        METRICS_ALLOWED_NETWORKS = cfg.metricsAllowedNetworks;
+        OAUTH2_CLIENT_ID = optionalString cfg.enableOidc cfg.oidcClientId;
+        OAUTH2_PROVIDER = optionalString cfg.enableOidc "oidc";
+        OAUTH2_OIDC_DISCOVERY_ENDPOINT =
+          optionalString cfg.enableOidc cfg.oidcDiscoveryEndpoint;
+        OAUTH2_REDIRECT_URL = optionalString cfg.enableOidc cfg.oidcRedirectUrl;
+        OAUTH2_USER_CREATION = if cfg.enableOidcUserCreation then "1" else "0";
       };
       # TODO automatic restart on failure
       serviceConfig = {
         Type = "simple";
         DynamicUser = true;
         RuntimeDirectory = "miniflux"; # Creates /run/miniflux.
-        LoadCredential = [
-          "pg-password:/run/secrets/miniflux/pg-password"
-        ] ++ ( optional cfg.oidc-enable "oidc-client-secret:/run/secrets/miniflux/oidc-client-secret" );
-        ExecStart = ''${miniflux}/bin/miniflux \
-          ''${CREDENTIALS_DIRECTORY}/pg-password \
-        '' +  optionalString ( cfg.oidc-enable ) "\${CREDENTIALS_DIRECTORY}/oidc-client-secret";
+
+        LoadCredential = [ "pg-password:/run/secrets/miniflux/pg-password" ]
+          ++ (optional cfg.enableOidc
+            "oidc-client-secret:/run/secrets/miniflux/oidc-client-secret")
+          ++ (optional (cfg.tlsCertificateFile != null)
+            "tls-cert:${cfg.tlsCertificateFile}")
+          ++ (optional (cfg.tlsKeyFile != null) # nofmt
+            "tls-key:${cfg.tlsKeyFile}");
+
+        ExecStart = ''
+          ${miniflux}/bin/miniflux \
+                    ''${CREDENTIALS_DIRECTORY}/pg-password \
+        '' + optionalString (cfg.enableOidc)
+          "\${CREDENTIALS_DIRECTORY}/oidc-client-secret "
+          + optionalString (cfg.tlsCertificateFile != null)
+          "\${CREDENTIALS_DIRECTORY}/tls-cert "
+          + optionalString (cfg.tlsKeyFile != null)
+          "\${CREDENTIALS_DIRECTORY}/tls-key";
+
       } // hardening_config;
     };
 
@@ -280,8 +308,9 @@ in {
         DynamicUser = true;
         RuntimeDirectory = "miniflux"; # Creates /run/miniflux.
         LoadCredential = "pg-password:/run/secrets/miniflux/pg-password";
-        ExecStart = ''${miniflux-reset-feed-errors}/bin/miniflux-reset-feed-errors \
-          ''${CREDENTIALS_DIRECTORY}/pg-password
+        ExecStart = ''
+          ${miniflux-reset-feed-errors}/bin/miniflux-reset-feed-errors \
+                    ''${CREDENTIALS_DIRECTORY}/pg-password
         '';
       } // hardening_config;
     };
