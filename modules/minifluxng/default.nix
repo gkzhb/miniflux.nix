@@ -101,15 +101,6 @@ in {
     enableDebugMode =
       mkEnableOption "Enable debug mode, which increases log level";
 
-    package = mkOption {
-      type = types.package;
-      default = pkgs.miniflux;
-      example = literalExpression "pkgs.miniflux";
-      description = ''
-        Miniflux package to use.
-      '';
-    };
-
     dbHost = mkOption {
       type = types.str;
       default = "localhost";
