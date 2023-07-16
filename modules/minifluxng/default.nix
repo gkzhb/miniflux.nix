@@ -30,7 +30,7 @@ let
   # Arg 1: file with database password.
   miniflux-migrate = pkgs.writeShellScriptBin "miniflux-migrate" ''
     export PGPASSWORD=$(< "$1")
-    ${pkgs.miniflux}/bin/miniflux -migrate
+    ${cfg.package}/bin/miniflux -migrate
   '';
 
   # Arg 1: file with database password.
@@ -40,7 +40,7 @@ let
     export PGPASSWORD=$(< "$1")
     export ADMIN_USERNAME=$(< "$2")
     export ADMIN_PASSWORD=$(< "$3")
-    ${pkgs.miniflux}/bin/miniflux -create-admin
+    ${cfg.package}/bin/miniflux -create-admin
   '';
 
   # Arg 1: file with database password.
@@ -56,14 +56,14 @@ let
       export CERT_FILE="$3"
       export KEY_FILE="$4"
     fi
-    ${pkgs.miniflux}/bin/miniflux
+    ${cfg.package}/bin/miniflux
   '';
 
   # Arg 1: file with database password.
   miniflux-reset-feed-errors =
     pkgs.writeShellScriptBin "miniflux-reset-feed-errors" ''
       export PGPASSWORD=$(< "$1")
-      ${pkgs.miniflux}/bin/miniflux -reset-feed-errors
+      ${cfg.package}/bin/miniflux -reset-feed-errors
     '';
 
   # Hardening.
@@ -100,6 +100,15 @@ in {
 
     enableDebugMode =
       mkEnableOption "Enable debug mode, which increases log level";
+
+    package = mkOption {
+      type = types.package;
+      default = pkgs.miniflux;
+      example = literalExpression "pkgs.miniflux";
+      description = ''
+        Miniflux package to use.
+      '';
+    };
 
     dbHost = mkOption {
       type = types.str;
@@ -182,6 +191,13 @@ in {
       type = types.nullOr types.path;
       default = null;
       description = "Path to TLS key.";
+    };
+
+    baseUrl = mkOption {
+      type = types.nullOr types.str;
+      default = null;
+      description =
+        "Base URL to generate HTML links and base path for cookies.";
     };
 
     enableMetrics = mkOption {
@@ -269,7 +285,7 @@ in {
           optionalString cfg.enableOidc cfg.oidcDiscoveryEndpoint;
         OAUTH2_REDIRECT_URL = optionalString cfg.enableOidc cfg.oidcRedirectUrl;
         OAUTH2_USER_CREATION = if cfg.enableOidcUserCreation then "1" else "0";
-      };
+      } // lib.optionalAttrs (cfg.baseUrl != null) { BASE_URL = cfg.baseUrl; };
       # TODO automatic restart on failure
       serviceConfig = {
         Type = "simple";
