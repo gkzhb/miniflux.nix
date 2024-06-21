@@ -9,7 +9,7 @@ The following features are provided:
 * Remote database support (upstream wants to run PostgreSQL locally)
 * Stateless service using systemd `DynamicUser`
 * Runs database migration as separate systemd unit upfront
-* Runs admin user creation as separate systemd unit upfront
+* No longer runs admin user creation. Do this manually!
 * Systemd hardening
 * Reset feed errors periodically via systemd service
 * OpenID Connect support

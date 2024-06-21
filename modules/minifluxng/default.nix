@@ -37,16 +37,6 @@ let
   '';
 
   # Arg 1: file with database password.
-  # Arg 2: file with admin username.
-  # Arg 3: file with admin password.
-  miniflux-create-admin = pkgs.writeShellScriptBin "miniflux-create-admin" ''
-    export PGPASSWORD=$(< "$1")
-    export ADMIN_USERNAME=$(< "$2")
-    export ADMIN_PASSWORD=$(< "$3")
-    ${cfg.package}/bin/miniflux -create-admin
-  '';
-
-  # Arg 1: file with database password.
   # Arg 2: file with OpenID Connect client secret (optional).
   # Arg 3: file with TLS certificate (optional).
   # Arg 4: file with TLS key (optional, but required if arg 3 is given).
