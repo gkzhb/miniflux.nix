@@ -1,4 +1,8 @@
-{ config, lib, pkgs }:
+{
+  config,
+  lib,
+  pkgs,
+}:
 
 # Database preparation:
 #
@@ -24,8 +28,7 @@ with lib;
 let
   cfg = config.services.minifluxng;
 
-  database-url =
-    "host=${cfg.dbHost} user=${cfg.dbUser} dbname=${cfg.dbName} sslmode=${cfg.dbSslMode}";
+  database-url = "host=${cfg.dbHost} user=${cfg.dbUser} dbname=${cfg.dbName} sslmode=${cfg.dbSslMode}";
 
   # Arg 1: file with database password.
   miniflux-migrate = pkgs.writeShellScriptBin "miniflux-migrate" ''
@@ -60,11 +63,10 @@ let
   '';
 
   # Arg 1: file with database password.
-  miniflux-reset-feed-errors =
-    pkgs.writeShellScriptBin "miniflux-reset-feed-errors" ''
-      export PGPASSWORD=$(< "$1")
-      ${cfg.package}/bin/miniflux -reset-feed-errors
-    '';
+  miniflux-reset-feed-errors = pkgs.writeShellScriptBin "miniflux-reset-feed-errors" ''
+    export PGPASSWORD=$(< "$1")
+    ${cfg.package}/bin/miniflux -reset-feed-errors
+  '';
 
   # Hardening.
   hardening_config = {
@@ -89,17 +91,19 @@ let
     RestrictNamespaces = true;
     RestrictRealtime = true;
     SystemCallArchitectures = "native";
-    SystemCallFilter = [ "@system-service" "~@privileged" ];
+    SystemCallFilter = [
+      "@system-service"
+      "~@privileged"
+    ];
     UMask = "0077";
   };
-
-in {
+in
+{
 
   options.services.minifluxng = {
     enable = mkEnableOption "Miniflux NG";
 
-    enableDebugMode =
-      mkEnableOption "Enable debug mode, which increases log level";
+    enableDebugMode = mkEnableOption "Enable debug mode, which increases log level";
 
     package = mkOption {
       type = types.package;
@@ -129,7 +133,12 @@ in {
     };
 
     dbSslMode = mkOption {
-      type = types.enum [ "disable" "allow" "prefer" "require" ];
+      type = types.enum [
+        "disable"
+        "allow"
+        "prefer"
+        "require"
+      ];
       default = "disable";
       description = "PostgreSQL SSL mode.";
     };
@@ -196,8 +205,7 @@ in {
     baseUrl = mkOption {
       type = types.nullOr types.str;
       default = null;
-      description =
-        "Base URL to generate HTML links and base path for cookies.";
+      description = "Base URL to generate HTML links and base path for cookies.";
     };
 
     enableMetrics = mkOption {
@@ -224,8 +232,6 @@ in {
 
     sops.secrets."miniflux/pg-password" = { };
     sops.secrets."miniflux/oidc-client-secret" = lib.mkIf (cfg.enableOidc) { };
-    sops.secrets."miniflux/admin-username" = { };
-    sops.secrets."miniflux/admin-password" = { };
 
     systemd.services.minifluxng-migrate = {
       description = "Miniflux migrate database";
@@ -245,34 +251,13 @@ in {
       } // hardening_config;
     };
 
-    systemd.services.minifluxng-create-admin = {
-      description = "Miniflux create admin";
-      wantedBy = [ "multi-user.target" ];
-      after = [ "network.target" "minifluxng-migrate.service" ];
-      environment.DATABASE_URL = database-url;
-      # TODO max runtime, if over then kill
-      serviceConfig = {
-        Type = "oneshot";
-        DynamicUser = true;
-        RuntimeDirectory = "miniflux"; # Creates /run/miniflux.
-        LoadCredential = [
-          "pg-password:/run/secrets/miniflux/pg-password"
-          "admin-username:/run/secrets/miniflux/admin-username"
-          "admin-password:/run/secrets/miniflux/admin-password"
-        ];
-        ExecStart = ''
-          ${miniflux-create-admin}/bin/miniflux-create-admin \
-                    ''${CREDENTIALS_DIRECTORY}/pg-password \
-                    ''${CREDENTIALS_DIRECTORY}/admin-username \
-                    ''${CREDENTIALS_DIRECTORY}/admin-password
-        '';
-      } // hardening_config;
-    };
-
     systemd.services.minifluxng = {
       description = "Miniflux";
       wantedBy = [ "multi-user.target" ];
-      after = [ "network.target" "minifluxng-create-admin.service" ];
+      after = [
+        "network.target"
+        "minifluxng-migrate.service"
+      ];
       environment = {
         DATABASE_URL = database-url;
         DEBUG = optionalString cfg.enableDebugMode "1";
@@ -281,8 +266,7 @@ in {
         METRICS_ALLOWED_NETWORKS = cfg.metricsAllowedNetworks;
         OAUTH2_CLIENT_ID = optionalString cfg.enableOidc cfg.oidcClientId;
         OAUTH2_PROVIDER = optionalString cfg.enableOidc "oidc";
-        OAUTH2_OIDC_DISCOVERY_ENDPOINT =
-          optionalString cfg.enableOidc cfg.oidcDiscoveryEndpoint;
+        OAUTH2_OIDC_DISCOVERY_ENDPOINT = optionalString cfg.enableOidc cfg.oidcDiscoveryEndpoint;
         OAUTH2_REDIRECT_URL = optionalString cfg.enableOidc cfg.oidcRedirectUrl;
         OAUTH2_USER_CREATION = if cfg.enableOidcUserCreation then "1" else "0";
       } // lib.optionalAttrs (cfg.baseUrl != null) { BASE_URL = cfg.baseUrl; };
@@ -292,31 +276,32 @@ in {
         DynamicUser = true;
         RuntimeDirectory = "miniflux"; # Creates /run/miniflux.
 
-        LoadCredential = [ "pg-password:/run/secrets/miniflux/pg-password" ]
-          ++ (optional cfg.enableOidc
-            "oidc-client-secret:/run/secrets/miniflux/oidc-client-secret")
-          ++ (optional (cfg.tlsCertificateFile != null)
-            "tls-cert:${cfg.tlsCertificateFile}")
+        LoadCredential =
+          [ "pg-password:/run/secrets/miniflux/pg-password" ]
+          ++ (optional cfg.enableOidc "oidc-client-secret:/run/secrets/miniflux/oidc-client-secret")
+          ++ (optional (cfg.tlsCertificateFile != null) "tls-cert:${cfg.tlsCertificateFile}")
           ++ (optional (cfg.tlsKeyFile != null) # nofmt
-            "tls-key:${cfg.tlsKeyFile}");
+            "tls-key:${cfg.tlsKeyFile}"
+          );
 
-        ExecStart = ''
-          ${miniflux}/bin/miniflux \
-                    ''${CREDENTIALS_DIRECTORY}/pg-password \
-        '' + optionalString (cfg.enableOidc)
-          "\${CREDENTIALS_DIRECTORY}/oidc-client-secret "
-          + optionalString (cfg.tlsCertificateFile != null)
-          "\${CREDENTIALS_DIRECTORY}/tls-cert "
-          + optionalString (cfg.tlsKeyFile != null)
-          "\${CREDENTIALS_DIRECTORY}/tls-key";
-
+        ExecStart =
+          ''
+            ${miniflux}/bin/miniflux \
+                      ''${CREDENTIALS_DIRECTORY}/pg-password \
+          ''
+          + optionalString (cfg.enableOidc) "\${CREDENTIALS_DIRECTORY}/oidc-client-secret "
+          + optionalString (cfg.tlsCertificateFile != null) "\${CREDENTIALS_DIRECTORY}/tls-cert "
+          + optionalString (cfg.tlsKeyFile != null) "\${CREDENTIALS_DIRECTORY}/tls-key";
       } // hardening_config;
     };
 
     systemd.services.minifluxng-reset-feed-erros = {
       description = "Miniflux reset feed errors";
       wantedBy = [ "multi-user.target" ];
-      after = [ "network.target" "minifluxng.service" ];
+      after = [
+        "network.target"
+        "minifluxng.service"
+      ];
       environment.DATABASE_URL = database-url;
       startAt = "00/4:00"; # Every four hours.
       serviceConfig = {
