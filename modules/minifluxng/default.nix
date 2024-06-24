@@ -23,8 +23,6 @@
 # \connect miniflux
 # CREATE EXTENSION hstore;
 
-with lib;
-
 let
   cfg = config.services.minifluxng;
 
@@ -90,7 +88,7 @@ let
 in
 {
 
-  options.services.minifluxng = {
+  options.services.minifluxng = with lib; {
     enable = mkEnableOption "Miniflux NG";
 
     enableDebugMode = mkEnableOption "Enable debug mode, which increases log level";
@@ -101,6 +99,19 @@ in
       example = literalExpression "pkgs.miniflux";
       description = ''
         Miniflux package to use.
+      '';
+    };
+
+    logLevel = mkOption {
+      type = types.enum [
+        "debug"
+        "info"
+        "warning"
+        "error"
+      ];
+      default = "info";
+      description = ''
+        Logging level.
       '';
     };
 
@@ -218,7 +229,7 @@ in
 
   ### Implementation
 
-  config = mkIf cfg.enable {
+  config = lib.mkIf cfg.enable {
 
     sops.secrets."miniflux/pg-password" = { };
     sops.secrets."miniflux/oidc-client-secret" = lib.mkIf (cfg.enableOidc) { };
@@ -227,8 +238,9 @@ in
       description = "Miniflux migrate database";
       wantedBy = [ "multi-user.target" ];
       after = [ "network.target" ];
+
       environment.DATABASE_URL = database-url;
-      # TODO max runtime, if over then kill
+
       serviceConfig = {
         Type = "oneshot";
         DynamicUser = true;
@@ -248,19 +260,20 @@ in
         "network.target"
         "minifluxng-migrate.service"
       ];
+
       environment = {
         DATABASE_URL = database-url;
-        DEBUG = optionalString cfg.enableDebugMode "1";
+        LOG_LEVEL = cfg.logLevel;
         LISTEN_ADDR = cfg.listenAddress;
         METRICS_COLLECTOR = if cfg.enableMetrics then "1" else "0";
         METRICS_ALLOWED_NETWORKS = cfg.metricsAllowedNetworks;
-        OAUTH2_CLIENT_ID = optionalString cfg.enableOidc cfg.oidcClientId;
-        OAUTH2_PROVIDER = optionalString cfg.enableOidc "oidc";
-        OAUTH2_OIDC_DISCOVERY_ENDPOINT = optionalString cfg.enableOidc cfg.oidcDiscoveryEndpoint;
-        OAUTH2_REDIRECT_URL = optionalString cfg.enableOidc cfg.oidcRedirectUrl;
+        OAUTH2_CLIENT_ID = lib.optionalString cfg.enableOidc cfg.oidcClientId;
+        OAUTH2_PROVIDER = lib.optionalString cfg.enableOidc "oidc";
+        OAUTH2_OIDC_DISCOVERY_ENDPOINT = lib.optionalString cfg.enableOidc cfg.oidcDiscoveryEndpoint;
+        OAUTH2_REDIRECT_URL = lib.optionalString cfg.enableOidc cfg.oidcRedirectUrl;
         OAUTH2_USER_CREATION = if cfg.enableOidcUserCreation then "1" else "0";
       } // lib.optionalAttrs (cfg.baseUrl != null) { BASE_URL = cfg.baseUrl; };
-      # TODO automatic restart on failure
+
       serviceConfig = {
         Type = "simple";
         DynamicUser = true;
@@ -268,9 +281,9 @@ in
 
         LoadCredential =
           [ "pg-password:/run/secrets/miniflux/pg-password" ]
-          ++ (optional cfg.enableOidc "oidc-client-secret:/run/secrets/miniflux/oidc-client-secret")
-          ++ (optional (cfg.tlsCertificateFile != null) "tls-cert:${cfg.tlsCertificateFile}")
-          ++ (optional (cfg.tlsKeyFile != null) # nofmt
+          ++ (lib.optional cfg.enableOidc "oidc-client-secret:/run/secrets/miniflux/oidc-client-secret")
+          ++ (lib.optional (cfg.tlsCertificateFile != null) "tls-cert:${cfg.tlsCertificateFile}")
+          ++ (lib.optional (cfg.tlsKeyFile != null) # nofmt
             "tls-key:${cfg.tlsKeyFile}"
           );
 
@@ -279,9 +292,9 @@ in
             ${miniflux}/bin/miniflux \
                       ''${CREDENTIALS_DIRECTORY}/pg-password \
           ''
-          + optionalString (cfg.enableOidc) "\${CREDENTIALS_DIRECTORY}/oidc-client-secret "
-          + optionalString (cfg.tlsCertificateFile != null) "\${CREDENTIALS_DIRECTORY}/tls-cert "
-          + optionalString (cfg.tlsKeyFile != null) "\${CREDENTIALS_DIRECTORY}/tls-key";
+          + lib.optionalString (cfg.enableOidc) "\${CREDENTIALS_DIRECTORY}/oidc-client-secret "
+          + lib.optionalString (cfg.tlsCertificateFile != null) "\${CREDENTIALS_DIRECTORY}/tls-cert "
+          + lib.optionalString (cfg.tlsKeyFile != null) "\${CREDENTIALS_DIRECTORY}/tls-key";
       } // hardening_config;
     };
 
