@@ -31,7 +31,17 @@ let
   # Arg 1: file with database password.
   miniflux-migrate = pkgs.writeShellScriptBin "miniflux-migrate" ''
     export PGPASSWORD=$(< "$1")
-    ${cfg.package}/bin/miniflux -migrate
+    for i in {1..5}; do
+      if ${cfg.package}/bin/miniflux -migrate; then
+        exit 0
+      fi
+      if [ $i -lt 5 ]; then
+        echo >&2 "Database connection failed, retrying..."
+        sleep 1
+      fi
+    done
+    echo >&2 "Failed to migrate database"
+    exit 1
   '';
 
   # Arg 1: file with database password.
@@ -237,7 +247,8 @@ in
     systemd.services.minifluxng-migrate = {
       description = "Miniflux migrate database";
       wantedBy = [ "multi-user.target" ];
-      after = [ "network.target" ];
+      after = [ "network.target" ] ++ lib.optional (cfg.dbHost == "localhost") "postgresql.service";
+      wants = lib.optional (cfg.dbHost == "localhost") "postgresql.service";
 
       environment.DATABASE_URL = database-url;
 
@@ -250,12 +261,14 @@ in
           ${miniflux-migrate}/bin/miniflux-migrate \
                     ''${CREDENTIALS_DIRECTORY}/pg-password
         '';
-      } // hardening_config;
+      }
+      // hardening_config;
     };
 
     systemd.services.minifluxng = {
       description = "Miniflux";
       wantedBy = [ "multi-user.target" ];
+      requires = [ "minifluxng-migrate.service" ];
       after = [
         "network.target"
         "minifluxng-migrate.service"
@@ -272,35 +285,37 @@ in
         OAUTH2_OIDC_DISCOVERY_ENDPOINT = lib.optionalString cfg.enableOidc cfg.oidcDiscoveryEndpoint;
         OAUTH2_REDIRECT_URL = lib.optionalString cfg.enableOidc cfg.oidcRedirectUrl;
         OAUTH2_USER_CREATION = if cfg.enableOidcUserCreation then "1" else "0";
-      } // lib.optionalAttrs (cfg.baseUrl != null) { BASE_URL = cfg.baseUrl; };
+      }
+      // lib.optionalAttrs (cfg.baseUrl != null) { BASE_URL = cfg.baseUrl; };
 
       serviceConfig = {
         Type = "simple";
         DynamicUser = true;
         RuntimeDirectory = "miniflux"; # Creates /run/miniflux.
 
-        LoadCredential =
-          [ "pg-password:/run/secrets/miniflux/pg-password" ]
-          ++ (lib.optional cfg.enableOidc "oidc-client-secret:/run/secrets/miniflux/oidc-client-secret")
-          ++ (lib.optional (cfg.tlsCertificateFile != null) "tls-cert:${cfg.tlsCertificateFile}")
-          ++ (lib.optional (cfg.tlsKeyFile != null) # nofmt
-            "tls-key:${cfg.tlsKeyFile}"
-          );
+        LoadCredential = [
+          "pg-password:/run/secrets/miniflux/pg-password"
+        ]
+        ++ (lib.optional cfg.enableOidc "oidc-client-secret:/run/secrets/miniflux/oidc-client-secret")
+        ++ (lib.optional (cfg.tlsCertificateFile != null) "tls-cert:${cfg.tlsCertificateFile}")
+        ++ (lib.optional (cfg.tlsKeyFile != null) # nofmt
+          "tls-key:${cfg.tlsKeyFile}"
+        );
 
-        ExecStart =
-          ''
-            ${miniflux}/bin/miniflux \
-                      ''${CREDENTIALS_DIRECTORY}/pg-password \
-          ''
-          + lib.optionalString (cfg.enableOidc) "\${CREDENTIALS_DIRECTORY}/oidc-client-secret "
-          + lib.optionalString (cfg.tlsCertificateFile != null) "\${CREDENTIALS_DIRECTORY}/tls-cert "
-          + lib.optionalString (cfg.tlsKeyFile != null) "\${CREDENTIALS_DIRECTORY}/tls-key";
-      } // hardening_config;
+        ExecStart = ''
+          ${miniflux}/bin/miniflux \
+                    ''${CREDENTIALS_DIRECTORY}/pg-password \
+        ''
+        + lib.optionalString (cfg.enableOidc) "\${CREDENTIALS_DIRECTORY}/oidc-client-secret "
+        + lib.optionalString (cfg.tlsCertificateFile != null) "\${CREDENTIALS_DIRECTORY}/tls-cert "
+        + lib.optionalString (cfg.tlsKeyFile != null) "\${CREDENTIALS_DIRECTORY}/tls-key";
+      }
+      // hardening_config;
     };
 
-    systemd.services.minifluxng-reset-feed-erros = {
+    systemd.services.minifluxng-reset-feed-errors = {
       description = "Miniflux reset feed errors";
-      wantedBy = [ "multi-user.target" ];
+      wants = [ "minifluxng.service" ];
       after = [
         "network.target"
         "minifluxng.service"
@@ -316,7 +331,8 @@ in
           ${miniflux-reset-feed-errors}/bin/miniflux-reset-feed-errors \
                     ''${CREDENTIALS_DIRECTORY}/pg-password
         '';
-      } // hardening_config;
+      }
+      // hardening_config;
     };
   };
 }
