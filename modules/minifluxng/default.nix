@@ -280,13 +280,15 @@ in
         LISTEN_ADDR = cfg.listenAddress;
         METRICS_COLLECTOR = if cfg.enableMetrics then "1" else "0";
         METRICS_ALLOWED_NETWORKS = cfg.metricsAllowedNetworks;
-        OAUTH2_CLIENT_ID = lib.optionalString cfg.enableOidc cfg.oidcClientId;
-        OAUTH2_PROVIDER = lib.optionalString cfg.enableOidc "oidc";
-        OAUTH2_OIDC_DISCOVERY_ENDPOINT = lib.optionalString cfg.enableOidc cfg.oidcDiscoveryEndpoint;
-        OAUTH2_REDIRECT_URL = lib.optionalString cfg.enableOidc cfg.oidcRedirectUrl;
-        OAUTH2_USER_CREATION = if cfg.enableOidcUserCreation then "1" else "0";
       }
-      // lib.optionalAttrs (cfg.baseUrl != null) { BASE_URL = cfg.baseUrl; };
+      // lib.optionalAttrs (cfg.baseUrl != null) { BASE_URL = cfg.baseUrl; }
+      // lib.optionalAttrs (cfg.enableOidc) {
+        OAUTH2_CLIENT_ID = cfg.oidcClientId;
+        OAUTH2_PROVIDER = "oidc";
+        OAUTH2_OIDC_DISCOVERY_ENDPOINT = cfg.oidcDiscoveryEndpoint;
+        OAUTH2_REDIRECT_URL = cfg.oidcRedirectUrl;
+        OAUTH2_USER_CREATION = if cfg.enableOidcUserCreation then "1" else "0";
+      };
 
       serviceConfig = {
         Type = "simple";
